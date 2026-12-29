@@ -1,0 +1,56 @@
+name: Check and deploy the research homepage
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  homepage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    if: github.repository == 'ajsuarez-research/ajsuarez-research.github.io' && github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check history and current revision
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git log --format='%an <%ae>%n%cn <%ce>%(trailers:key=Co-authored-by)' |
+            LC_ALL=C sort -u | awk 'END { exit (NR != 1) }'
+      - uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa
+        with:
+          pixi-version: v0.77.0
+          run-install: false
+      - name: Check local links, the sitemap and file integrity
+        run: |
+          pixi install --locked
+          pixi run --locked check
+          (cd site && sha256sum -c --strict --quiet SHA256SUMS)
+      - name: Package the homepage
+        if: github.event_name == 'workflow_dispatch' && github.event.repository.private == false
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site/
+
+  publish:
+    needs: homepage
+    if: github.event_name == 'workflow_dispatch' && github.event.repository.private == false && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency: github-pages
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Deploy the homepage
+        id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

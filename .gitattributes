@@ -1,0 +1,6 @@
+* -text
+*.zip binary
+*.jpg binary
+*.woff2 binary
+# Preserve whitespace in upstream license notices.
+site/licenses/*.txt -whitespace
