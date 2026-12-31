@@ -73,6 +73,21 @@ def replace_once(text, old, new):
     return text.replace(old, new, 1)
 
 
+def link_deposits(root, edition):
+    """Activate published identifiers without changing the signed release files."""
+    page = (root / "index.html").read_text()
+    guide = (root / "llms.txt").read_text()
+    bibliography = (root / "citations.bib").read_text()
+    for doi in edition.get("published_dois", []):
+        require(re.fullmatch(r"10\.5281/zenodo\.\d+", doi) and
+                f"doi = {{{doi}}}" in bibliography, "Unexpected Zenodo DOI")
+        url = "https://doi.org/" + doi
+        page = replace_once(page, f"DOI reserved · {doi}", f'DOI · <a href="{url}">{doi}</a>')
+        guide = replace_once(guide, f"DOI (reserved) · {doi}", f"DOI · [{doi}]({url})")
+    (root / "index.html").write_text(page)
+    (root / "llms.txt").write_text(guide)
+
+
 def add_navigation(root, edition):
     """Link the standalone reader back to the catalog and the build that produced it."""
     version = edition["version"]
@@ -156,6 +171,8 @@ def assemble(dest, assets=None):
             path.parent.mkdir(exist_ok=True, parents=True)
             path.write_bytes(data)
         add_navigation(root, edition)
+        if edition.get("published_dois"):
+            link_deposits(root, edition)
         directory = ORIGIN + slug + "/"
         text = (root / "llms.txt").read_text()
         text += f"\n- [GitHub Actions evidence](verification/build-evidence.json)\n"

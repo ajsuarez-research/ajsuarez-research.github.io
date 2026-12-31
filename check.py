@@ -41,6 +41,12 @@ def check():
         require(payload.pop("SHA256SUMS") == sums(payload), f"File mismatch in {slug}")
         record = json.loads(payload["verification/verification-record.json"])
         require(f'href="{slug}/"' in home and record["paper"]["title"] in home, "Unlisted paper")
+        for doi in edition.get("published_dois", []):
+            url = "https://doi.org/" + doi
+            require(f'href="{url}"' in payload["index.html"].decode() and
+                    all(f"[{doi}]({url})" in guide.decode()
+                        for guide in (payload["llms.txt"], tree["llms.txt"])),
+                    f"Missing public citation link for {doi}")
         require("No public Actions receipt" not in payload["verification/index.html"].decode(),
                 "Incomplete verification page")
         paths.update(slug + "/" + name for name in

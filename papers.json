@@ -2,6 +2,7 @@
   {
     "slug": "covariance-loss",
     "version": "v1.0.0",
+    "published_dois": ["10.5281/zenodo.25766135", "10.5281/zenodo.25765220"],
     "commit": "901c8d2c830fd1aaf91744f43bc2ec428e92a785",
     "run": 52903200106,
     "attempt": 1,
