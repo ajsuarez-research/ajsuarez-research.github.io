@@ -1,59 +1,76 @@
-"""Check the homepage, its local links and the file inventory."""
-from hashlib import sha256
+"""Check the published links, disclosure, files and discovery metadata."""
+import json
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 from xml.etree import ElementTree
 
-ROOT = Path(__file__).parent / "site"
-URL = "https://research.ajsuarez.com/"
+from build import HERE, ORIGIN, files, sums, require
+
+ROOT = HERE / "build"
 
 
 class Links(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.links = []
+        self.links = set()
         self.ids = set()
+        self.canonicals = []
 
     def handle_starttag(self, tag, attrs):
-        for name, value in attrs:
-            if name == "id":
-                assert value not in self.ids, value
-                self.ids.add(value)
-            if name in {"href", "src"}:
-                self.links.append(value)
+        attrs = dict(attrs)
+        if "id" in attrs:
+            self.ids.add(attrs["id"])
+        if tag == "link" and attrs.get("rel") == "canonical":
+            self.canonicals.append(attrs["href"])
+        for field in ("href", "src"):
+            if attrs.get(field):
+                self.links.add(attrs[field])
 
 
 def check():
-    manifest = ROOT / "SHA256SUMS"
-    entries = []
-    for path in sorted(ROOT.rglob("*")):
-        assert not path.is_symlink()
-        if path.is_file() and path != manifest:
-            entries.append(f"{sha256(path.read_bytes()).hexdigest()}  {path.relative_to(ROOT).as_posix()}")
-    assert manifest.read_text().splitlines() == entries
-    home = (ROOT / "index.html").read_text()
-    assert "Coming soon" in home and "citation_" not in home
-    assert f'rel="canonical" href="{URL}"' in home
-    links = Links()
-    links.feed(home)
-    for href in links.links:
-        url = urlsplit(href)
-        if url.netloc:
-            assert url.scheme == "https", href
+    tree = files(ROOT)
+    require(tree.pop("SHA256SUMS") == sums(tree), "Site integrity check failed")
+    home = tree["index.html"].decode()
+    require("Coming soon" not in home and 'id="papers"' in home, "Missing catalog")
+    paths = {""}
+    for edition in json.loads((HERE / "papers.json").read_text()):
+        slug = edition["slug"]
+        root = ROOT / slug
+        payload = files(root)
+        require(payload.pop("SHA256SUMS") == sums(payload), f"File mismatch in {slug}")
+        record = json.loads(payload["verification/verification-record.json"])
+        require(f'href="{slug}/"' in home and record["paper"]["title"] in home, "Unlisted paper")
+        require("No public Actions receipt" not in payload["verification/index.html"].decode(),
+                "Incomplete verification page")
+        paths.update(slug + "/" + name for name in
+                     ("", "reading.pdf", "verification/", f"{edition['version']}/reader/"))
+    sitemap = ElementTree.parse(ROOT / "sitemap.xml")
+    require({item.text for item in sitemap.findall(".//{*}loc")} == {ORIGIN+p for p in paths}, "Sitemap mismatch")
+    pages = {}
+    for name, content in tree.items():
+        if not name.endswith("index.html"):
             continue
-        if url.scheme == "mailto":
-            assert "@" in url.path
-            continue
-        assert not url.scheme, href
-        if url.fragment:
-            assert url.fragment in links.ids, href
-        if url.path:
-            target = (ROOT / url.path).resolve()
-            assert target.is_relative_to(ROOT.resolve()) and target.exists(), href
-    urls = ElementTree.parse(ROOT / "sitemap.xml")
-    assert [item.text for item in urls.findall(".//{*}loc")] == [URL]
-    print(f"Homepage checked with {len(entries)} files and {len(links.links)} links")
+        page = pages[name] = Links()
+        page.feed(content.decode())
+        page.close()
+        require(page.canonicals == [ORIGIN + name.removesuffix("index.html")], f"Canonical URL for {name}")
+    for name, page in pages.items():
+        for href in sorted(page.links):
+            url = urlsplit(urljoin(ORIGIN + name, href))
+            if url.scheme == "mailto":
+                continue
+            require(url.scheme == "https", f"Unsupported URL in {name} {href}")
+            if url.netloc != urlsplit(ORIGIN).netloc:
+                continue
+            target = unquote(url.path.lstrip("/"))
+            if not target or target.endswith("/"):
+                target += "index.html"
+            require(target in tree, f"Broken link in {name} to {href}")
+            anchor = unquote(url.fragment)
+            if target in pages and anchor and not anchor.startswith("lean-"):
+                require(anchor in pages[target].ids, f"Missing destination {name} to {href}")
+    print(f"Checked {len(pages)} pages, {len(tree)} files and {sum(len(p.links) for p in pages.values())} links")
 
 
 if __name__ == "__main__":

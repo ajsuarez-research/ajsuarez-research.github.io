@@ -27,16 +27,17 @@ jobs:
         with:
           pixi-version: v0.77.0
           run-install: false
-      - name: Check local links, the sitemap and file integrity
+      - name: Check the paper releases and build the site
         run: |
           pixi install --locked
+          pixi run --locked build
           pixi run --locked check
-          (cd site && sha256sum -c --strict --quiet SHA256SUMS)
+          (cd build && sha256sum -c --strict --quiet SHA256SUMS)
       - name: Package the homepage
         if: github.event_name == 'workflow_dispatch' && github.event.repository.private == false
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
-          path: site/
+          path: build/
 
   publish:
     needs: homepage

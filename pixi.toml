@@ -7,5 +7,6 @@ channels = ["conda-forge"]
 python = ">=3.12,<3.14"
 
 [tasks]
+build = "python -B build.py"
 check = "python -B check.py"
-serve = "python -B -m http.server 8080 --bind 127.0.0.1 --directory site"
+serve = "python -B -m http.server 8080 --bind 127.0.0.1 --directory build"
